@@ -643,174 +643,174 @@ public class SQLitePlugin extends ReactContextBaseJavaModule
             return;
         }
 
-        String query;
-        String query_id;
         int len = queries.length;
         WritableArray batchResults = Arguments.createArray();
 
         for (int i = 0; i < len; i++)
         {
-            query_id = queryIDs[i];
-
-            WritableMap queryResult = null;
-            String errorMessage = "unknown";
-
-            try
-            {
-                boolean needRawQuery = true;
-                query = queries[i];
-                QueryType queryType = getQueryType(query);
-
-                if (queryType == QueryType.update || queryType == QueryType.delete)
-                {
-                    SQLiteStatement myStatement = null;
-                    int rowsAffected = -1; // (assuming invalid)
-
-                    try
-                    {
-                        myStatement = mydb.compileStatement(query);
-                        if (queryParams != null)
-                        {
-                            bindArgsToStatement(myStatement, queryParams[i]);
-                        }
-
-                        rowsAffected = myStatement.executeUpdateDelete();
-                        // Indicate valid results:
-                        needRawQuery = false;
-                    } catch (SQLiteException ex)
-                    {
-                        // Indicate problem & stop this query:
-                        errorMessage = ex.getMessage();
-                        FLog.e(TAG, "SQLiteStatement.executeUpdateDelete() failed", ex);
-                        needRawQuery = false;
-                    } finally
-                    {
-                        closeQuietly(myStatement);
-                    }
-
-                    if (rowsAffected != -1)
-                    {
-                        queryResult = Arguments.createMap();
-                        queryResult.putInt("rowsAffected", rowsAffected);
-                    }
-                }
-
-                // INSERT:
-                else if (queryType == QueryType.insert && queryParams != null)
-                {
-                    FLog.d(TAG, "INSERT");
-                    needRawQuery = false;
-
-                    SQLiteStatement myStatement = mydb.compileStatement(query);
-
-                    bindArgsToStatement(myStatement, queryParams[i]);
-
-                    long insertId; // (invalid) = -1
-
-                    try
-                    {
-                        insertId = myStatement.executeInsert();
-
-                        // statement has finished with no constraint violation:
-                        queryResult = Arguments.createMap();
-                        if (insertId != -1)
-                        {
-                            queryResult.putDouble("insertId", insertId);
-                            queryResult.putInt("rowsAffected", 1);
-                        } else
-                        {
-                            queryResult.putInt("rowsAffected", 0);
-                        }
-                    } catch (SQLiteException ex)
-                    {
-                        // report error result with the error message
-                        // could be constraint violation or some other error
-                        errorMessage = ex.getMessage();
-                        FLog.e(TAG, "SQLiteDatabase.executeInsert() failed", ex);
-                    } finally
-                    {
-                        closeQuietly(myStatement);
-                    }
-                } else if (queryType == QueryType.begin)
-                {
-                    needRawQuery = false;
-                    try
-                    {
-                        mydb.beginTransaction();
-
-                        queryResult = Arguments.createMap();
-                        queryResult.putInt("rowsAffected", 0);
-                    } catch (SQLiteException ex)
-                    {
-                        errorMessage = ex.getMessage();
-                        FLog.e(TAG, "SQLiteDatabase.beginTransaction() failed", ex);
-                    }
-                } else if (queryType == QueryType.commit)
-                {
-                    needRawQuery = false;
-                    try
-                    {
-                        mydb.setTransactionSuccessful();
-                        mydb.endTransaction();
-
-                        queryResult = Arguments.createMap();
-                        queryResult.putInt("rowsAffected", 0);
-                    } catch (SQLiteException ex)
-                    {
-                        errorMessage = ex.getMessage();
-                        FLog.e(TAG, "SQLiteDatabase.setTransactionSuccessful/endTransaction() failed", ex);
-                    }
-                } else if (queryType == QueryType.rollback)
-                {
-                    needRawQuery = false;
-                    try
-                    {
-                        mydb.endTransaction();
-
-                        queryResult = Arguments.createMap();
-                        queryResult.putInt("rowsAffected", 0);
-                    } catch (SQLiteException ex)
-                    {
-                        errorMessage = ex.getMessage();
-                        FLog.e(TAG, "SQLiteDatabase.endTransaction() failed", ex);
-                    }
-                }
-
-                // raw query for other statements:
-                if (needRawQuery)
-                {
-                    queryResult = this.executeSqlStatementQuery(mydb, query, queryParams != null ? queryParams[i] : null, cbc);
-                }
-            } catch (Exception ex)
-            {
-                errorMessage = ex.getMessage();
-                FLog.e(TAG, "SQLitePlugin.executeSql[Batch](): failed", ex);
-            }
-
-            if (queryResult != null)
-            {
-                WritableMap r = Arguments.createMap();
-                r.putString("qid", query_id);
-
-                r.putString("type", "success");
-                r.putMap("result", queryResult);
-
-                batchResults.pushMap(r);
-            } else
-            {
-                WritableMap r = Arguments.createMap();
-                r.putString("qid", query_id);
-                r.putString("type", "error");
-
-                WritableMap er = Arguments.createMap();
-                er.putString("message", errorMessage);
-                r.putMap("result", er);
-
-                batchResults.pushMap(r);
-            }
+            ReadableArray queryP = (queryParams != null) ? queryParams[i] : null;
+            batchResults.pushMap(executeSingleQuery(mydb, queries[i], queryP, queryIDs[i]));
         }
 
         cbc.success(batchResults);
+    }
+
+    private WritableMap executeSingleQuery(SQLiteDatabase mydb, String query, ReadableArray queryParams, String query_id) {
+        WritableMap queryResult = null;
+        String errorMessage = "unknown";
+
+        try
+        {
+            boolean needRawQuery = true;
+            QueryType queryType = getQueryType(query);
+
+            if (queryType == QueryType.update || queryType == QueryType.delete)
+            {
+                SQLiteStatement myStatement = null;
+                int rowsAffected = -1; // (assuming invalid)
+
+                try
+                {
+                    myStatement = mydb.compileStatement(query);
+                    if (queryParams != null)
+                    {
+                        bindArgsToStatement(myStatement, queryParams);
+                    }
+
+                    rowsAffected = myStatement.executeUpdateDelete();
+                    // Indicate valid results:
+                    needRawQuery = false;
+                } catch (SQLiteException ex)
+                {
+                    // Indicate problem & stop this query:
+                    errorMessage = ex.getMessage();
+                    FLog.e(TAG, "SQLiteStatement.executeUpdateDelete() failed", ex);
+                    needRawQuery = false;
+                } finally
+                {
+                    closeQuietly(myStatement);
+                }
+
+                if (rowsAffected != -1)
+                {
+                    queryResult = Arguments.createMap();
+                    queryResult.putInt("rowsAffected", rowsAffected);
+                }
+            }
+
+            // INSERT:
+            else if (queryType == QueryType.insert && queryParams != null)
+            {
+                FLog.d(TAG, "INSERT");
+                needRawQuery = false;
+
+                SQLiteStatement myStatement = mydb.compileStatement(query);
+
+                bindArgsToStatement(myStatement, queryParams);
+
+                long insertId; // (invalid) = -1
+
+                try
+                {
+                    insertId = myStatement.executeInsert();
+
+                    // statement has finished with no constraint violation:
+                    queryResult = Arguments.createMap();
+                    if (insertId != -1)
+                    {
+                        queryResult.putDouble("insertId", insertId);
+                        queryResult.putInt("rowsAffected", 1);
+                    } else
+                    {
+                        queryResult.putInt("rowsAffected", 0);
+                    }
+                } catch (SQLiteException ex)
+                {
+                    // report error result with the error message
+                    // could be constraint violation or some other error
+                    errorMessage = ex.getMessage();
+                    FLog.e(TAG, "SQLiteDatabase.executeInsert() failed", ex);
+                } finally
+                {
+                    closeQuietly(myStatement);
+                }
+            } else if (queryType == QueryType.begin)
+            {
+                needRawQuery = false;
+                try
+                {
+                    mydb.beginTransaction();
+
+                    queryResult = Arguments.createMap();
+                    queryResult.putInt("rowsAffected", 0);
+                } catch (SQLiteException ex)
+                {
+                    errorMessage = ex.getMessage();
+                    FLog.e(TAG, "SQLiteDatabase.beginTransaction() failed", ex);
+                }
+            } else if (queryType == QueryType.commit)
+            {
+                needRawQuery = false;
+                try
+                {
+                    mydb.setTransactionSuccessful();
+                    mydb.endTransaction();
+
+                    queryResult = Arguments.createMap();
+                    queryResult.putInt("rowsAffected", 0);
+                } catch (SQLiteException ex)
+                {
+                    errorMessage = ex.getMessage();
+                    FLog.e(TAG, "SQLiteDatabase.setTransactionSuccessful/endTransaction() failed", ex);
+                }
+            } else if (queryType == QueryType.rollback)
+            {
+                needRawQuery = false;
+                try
+                {
+                    mydb.endTransaction();
+
+                    queryResult = Arguments.createMap();
+                    queryResult.putInt("rowsAffected", 0);
+                } catch (SQLiteException ex)
+                {
+                    errorMessage = ex.getMessage();
+                    FLog.e(TAG, "SQLiteDatabase.endTransaction() failed", ex);
+                }
+            }
+
+            // raw query for other statements:
+            if (needRawQuery)
+            {
+                queryResult = this.executeSqlStatementQuery(mydb, query, queryParams, null);
+            }
+        } catch (Exception ex)
+        {
+            errorMessage = ex.getMessage();
+            FLog.e(TAG, "SQLitePlugin.executeSql[Batch](): failed", ex);
+        }
+
+        if (queryResult != null)
+        {
+            WritableMap r = Arguments.createMap();
+            r.putString("qid", query_id);
+
+            r.putString("type", "success");
+            r.putMap("result", queryResult);
+
+            return r;
+        } else
+        {
+            WritableMap r = Arguments.createMap();
+            r.putString("qid", query_id);
+            r.putString("type", "error");
+
+            WritableMap er = Arguments.createMap();
+            er.putString("message", errorMessage);
+            r.putMap("result", er);
+
+            return r;
+        }
     }
 
 
